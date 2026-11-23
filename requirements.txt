@@ -1,0 +1,4 @@
+# 실제로 테스트한 버전 (Python 3.13)
+openvino==2026.4.1
+opencv-python==5.0.0.93
+numpy==2.4.6
