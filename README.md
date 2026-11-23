@@ -50,14 +50,41 @@ Geti의 Post-training optimization으로 INT8 모델을 만들고, CPU 속도를
 - 측정 환경: AMD Ryzen 5 5600, 1920×1080 사진, 100번 측정의 중간값을 3번 반복
 - INT8로 바꾸니 점수는 0.7%p 낮아지고, 모델 추론은 약 1.9배 빨라졌습니다.
 
-## 한계
+## 실패 장면을 데이터에 추가해 다시 학습
 
 ![클로즈업 실패 사례](images/fail_closeup_int8.jpg)
 
-- 얼굴을 가까이 찍은 영상에서 안전모를 `vest`로 판단하고, `helmet`은 찾지 못했습니다. (YOLOX-S 800 INT8)
-- 같은 영상에서 ATSS 모델은 안전모를 쓴 사람에게 `no_helmet`도 같이 표시했습니다. ([사진](images/fail_closeup_atss.jpg))
+YOLOX-S 800 INT8 모델(V4)은 얼굴을 가까이 찍은 영상(Mixkit 1440)에서 안전모를 `vest`로 판단하고 `helmet`은 찾지 못했습니다.
+(같은 영상에서 ATSS 모델은 안전모를 쓴 사람에게 `no_helmet`도 같이 표시했습니다. [사진](images/fail_closeup_atss.jpg))
+
+그래서 이 영상의 **앞 2/3에서 26장**을 뽑아 라벨링(`helmet`/`no_helmet` + `vest`)하고, 같은 설정(YOLOX-S, 입력 800)으로 다시 학습했습니다(V5).
+**뒤 1/3(98장면)은 학습에 쓰지 않고** 확인용으로 남겼습니다.
+
+![재학습 전후](images/retrain_holdout.jpg)
+(위: V4, 아래: V5 · 학습에 안 쓴 장면)
+
+| 학습에 안 쓴 98장면 (INT8) | V4 | V5 |
+|---|---|---|
+| helmet 찾음 | 0% | 100% |
+| 몸에서 vest 찾음 | 1% | 100% |
+| 안전모를 vest로 틀림 | 100% | 3% |
+
+다른 영상에서의 변화 (3프레임마다 검사)
+
+- Mixkit 1443 (뒷모습): `helmet`, `vest`를 더 꾸준히 찾음
+- Mixkit 1459 (미착용): 거의 같음
+- Mixkit 1436 (2명): 주황 안전모 뒷모습에 `no_helmet`도 같이 나오는 장면이 늘어남 (34회 → 82회)
+
+Geti 테스트 라벨별 점수 (V4 → V5): vest 0.94 → 0.96, helmet 0.90 → 0.89, no_helmet 0.81 → 0.82, no_vest 0.78 → 0.73
+(사진을 추가하면서 테스트 세트가 바뀌었을 수 있어 직접 비교는 조심해야 합니다.)
+
+## 한계
+
+- 클로즈업 개선은 한 사람 · 한 영상에서만 확인했습니다.
+- V5는 주황 안전모 뒷모습에 `no_helmet`을 같이 표시하기도 합니다.
+- 웹캠(실내, 가까이 앉은 상태)에서는 `no_helmet`은 찾지만 `no_vest`는 찾지 못했습니다.
 - 예시 사진에서 YOLOX 모델은 베이지색 조끼를 `no_vest`로 판단했습니다. (ATSS는 `vest`)
-- 학습 사진이 대부분 멀리서 찍은 공사장 사진이라, 가까이 찍은 장면에 약한 것으로 보입니다.
+- 학습 사진이 대부분 멀리서 찍은 공사장 사진이라, 가까이 찍은 장면이나 실내 환경에 약한 것으로 보입니다.
 
 ## 실행 방법
 
@@ -87,4 +114,5 @@ OpenVINO로 직접 실행하는 코드를 작성했습니다. 모델 파일과 �
   - 변경 사항: 12개 라벨 중 4개(`helmet`, `no_helmet`, `vest`, `no_vest`)만 사용
   - `images/result.jpg`는 이 데이터셋 사진에 모델 결과를 그린 것입니다.
 - **테스트 영상**: Mixkit 무료 영상 (Mixkit Stock Video Free License) — https://mixkit.co/license/
-  - `images/fail_closeup_*.jpg`는 Mixkit 1440 영상 장면에 모델 결과를 그린 것입니다.
+  - `images/fail_closeup_*.jpg`, `images/retrain_holdout.jpg`는 Mixkit 1440 영상 장면에 모델 결과를 그린 것입니다.
+  - 재학습에 추가한 26장도 Mixkit 1440 영상에서 뽑았습니다.
