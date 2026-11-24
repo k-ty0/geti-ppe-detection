@@ -47,10 +47,10 @@ def v9_people(model, image):
     return [(p["head"], p["body"], p["bbox"]) for p in persons]
 
 
-def two_stage_people(det, cls, image, helmet=None):
+def two_stage_people(det, cls, image, helmet=None, min_hw=None):
     """2단계 모델: 사람 감지 + 분류 (+ 안전모 모델) -> 사람 목록."""
     out = []
-    for name, _, (x1, y1, x2, y2) in run_frame(image.copy(), det, cls, helmet=helmet):
+    for name, _, (x1, y1, x2, y2) in run_frame(image.copy(), det, cls, helmet=helmet, min_hw=min_hw):
         head, body = ("helmet" if name.startswith("helmet") else "no_helmet",
                       "vest" if name.endswith("_vest") and not name.endswith("no_vest") else "no_vest")
         out.append((head, body, [x1, y1, x2 - x1, y2 - y1]))
@@ -87,6 +87,8 @@ def main():
     ap.add_argument("--det", required=True)
     ap.add_argument("--cls", required=True)
     ap.add_argument("--helmet", default="", help="(선택) 안전모만 판단하는 분류 model.xml")
+    ap.add_argument("--min-hw", type=float, nargs="*", default=[],
+                    help="(선택) 짧은 사람 박스를 늘리는 최소 세로/가로 비율들. 예: 1.6 1.9")
     args = ap.parse_args()
 
     root = Path(args.test)
@@ -99,6 +101,8 @@ def main():
     helmet = load_classifier(args.helmet) if args.helmet else None
     if helmet:
         res["2단계 + 안전모 모델"] = dict.fromkeys(keys, 0)
+    for r in args.min_hw:
+        res[f"2단계 + 짧은 박스 늘리기({r})"] = dict.fromkeys(keys, 0)
     unpaired = 0
     for item in data["items"]:
         anns = [a for a in item.get("annotations", []) if a.get("type") == "bbox"]
@@ -107,9 +111,11 @@ def main():
         img_path = root / "images" / "default" / item["image"]["path"]
         image = cv2.imdecode(np.fromfile(str(img_path), np.uint8), cv2.IMREAD_COLOR)
         score(gt, v9_people(v9, image), res["V9 (1단계)"])
-        score(gt, two_stage_people(det, cls, image), res["2단계"])
+        score(gt, two_stage_people(det, cls, image, min_hw=0), res["2단계"])  # 늘리기 끈 원래 2단계
         if helmet:
-            score(gt, two_stage_people(det, cls, image, helmet), res["2단계 + 안전모 모델"])
+            score(gt, two_stage_people(det, cls, image, helmet, min_hw=0), res["2단계 + 안전모 모델"])
+        for r in args.min_hw:
+            score(gt, two_stage_people(det, cls, image, min_hw=r), res[f"2단계 + 짧은 박스 늘리기({r})"])
 
     print(f"시험지 {len(data['items'])}장 (짝이 안 맞아 채점에서 빠진 정답 박스 {unpaired}개)")
     for k, s in res.items():

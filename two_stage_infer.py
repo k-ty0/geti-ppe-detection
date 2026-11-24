@@ -65,7 +65,12 @@ def classify(compiled, crop_bgr, labels, prep):
     return labels[k], float(scores[k])
 
 
-def run_frame(frame, det, cls, pad=0.05, helmet=None):
+# 사람 박스의 최소 '세로/가로' 비율. 이보다 납작하면(가려진 사람) 분류용으로 자를 때만 아래로 늘림.
+# 1.9 = 학습 데이터 사람 박스의 중간값 (시험지를 보고 고른 값이 아님). 0이면 끔.
+MIN_HW = 1.9
+
+
+def run_frame(frame, det, cls, pad=0.05, helmet=None, min_hw=None):
     """프레임 1장: 사람 찾기 -> 사람마다 착용 판단 -> 그리기. 찾은 사람 목록을 돌려줘요.
 
     helmet 모델을 주면: 안전모는 사람 박스 위쪽(머리 부분)만 잘라서 따로 판단하고,
@@ -81,9 +86,14 @@ def run_frame(frame, det, cls, pad=0.05, helmet=None):
             continue
         # 모델 좌표 -> 원래 사진 좌표
         X1, Y1, X2, Y2 = (x1 - dx) * sx, (y1 - dy) * sy, (x2 - dx) * sx, (y2 - dy) * sy
-        pw, ph = (X2 - X1) * pad, (Y2 - Y1) * pad  # 학습 때처럼 주변 여백을 조금 줌
+        r = MIN_HW if min_hw is None else min_hw
+        Yc = Y2  # 분류용으로 자를 때 쓸 아래쪽 끝 (화면에 그리는 박스는 그대로)
+        if r and (Y2 - Y1) < r * (X2 - X1):
+            # 가려져서 박스가 납작하게(짧게) 잡힌 사람: 학습 때 본 모양이 되도록 자르는 범위만 아래로 늘림
+            Yc = Y1 + r * (X2 - X1)
+        pw, ph = (X2 - X1) * pad, (Yc - Y1) * pad  # 학습 때처럼 주변 여백을 조금 줌
         a1, b1 = max(0, int(X1 - pw)), max(0, int(Y1 - ph))
-        a2, b2 = min(W, int(X2 + pw)), min(H, int(Y2 + ph))
+        a2, b2 = min(W, int(X2 + pw)), min(H, int(Yc + ph))
         if a2 - a1 < 8 or b2 - b1 < 8:
             continue
         name, prob = classify(cls[0], frame[b1:b2, a1:a2], cls[1], cls[2])
