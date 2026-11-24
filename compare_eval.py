@@ -21,6 +21,7 @@ import numpy as np
 
 from geti_infer import load_model, predict
 from pair_person import pair_boxes
+from presence_infer import judge
 from two_stage_infer import load_classifier, run_frame
 
 
@@ -87,6 +88,7 @@ def main():
     ap.add_argument("--det", required=True)
     ap.add_argument("--cls", required=True)
     ap.add_argument("--helmet", default="", help="(선택) 안전모만 판단하는 분류 model.xml")
+    ap.add_argument("--presence", default="", help="(선택) person/helmet/vest 감지 model.xml (No 라벨 없는 방식)")
     ap.add_argument("--min-hw", type=float, nargs="*", default=[],
                     help="(선택) 짧은 사람 박스를 늘리는 최소 세로/가로 비율들. 예: 1.6 1.9")
     args = ap.parse_args()
@@ -103,6 +105,9 @@ def main():
         res["2단계 + 안전모 모델"] = dict.fromkeys(keys, 0)
     for r in args.min_hw:
         res[f"2단계 + 짧은 박스 늘리기({r})"] = dict.fromkeys(keys, 0)
+    presence = load_model(args.presence) if args.presence else None
+    if presence:
+        res["No 없는 방식 (person/helmet/vest + 규칙)"] = dict.fromkeys(keys, 0)
     unpaired = 0
     for item in data["items"]:
         anns = [a for a in item.get("annotations", []) if a.get("type") == "bbox"]
@@ -116,6 +121,8 @@ def main():
             score(gt, two_stage_people(det, cls, image, helmet, min_hw=0), res["2단계 + 안전모 모델"])
         for r in args.min_hw:
             score(gt, two_stage_people(det, cls, image, min_hw=r), res[f"2단계 + 짧은 박스 늘리기({r})"])
+        if presence:
+            score(gt, judge(presence, image)[0], res["No 없는 방식 (person/helmet/vest + 규칙)"])
 
     print(f"시험지 {len(data['items'])}장 (짝이 안 맞아 채점에서 빠진 정답 박스 {unpaired}개)")
     for k, s in res.items():

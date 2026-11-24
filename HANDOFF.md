@@ -1,4 +1,4 @@
-# 인수인계 메모 (2026-11-24 오후 기준)
+# 인수인계 메모 (2026-11-24 저녁 기준)
 
 다른 컴퓨터의 Claude에게: 이 파일과 README.md를 먼저 읽고 이어서 도와주세요.
 
@@ -58,7 +58,23 @@
 - 보정 후 2단계 = V9와 같은 90%, 조끼는 95%, 놓친 사람 2명(V9 4명), 대신 정답에 없는 사람 6명
 - 참고: 47장을 넣은 1단계 모델(V10)은 학습하지 않았음
 
+### 웹 데모 (11-24 오후, 추가 설치 없이 파이썬 기본 기능만)
+- 선생님 조언: Geti에서는 모델을 합칠 수 없으니, 웹에서 사람 박스를 그리고 그 안에 착용 여부를 표시하는 식으로 이어 붙이면 됨
+- `web_demo.py`: 사진 올리기·웹캠 → 사람마다 박스 + 안전모/조끼 O·X 표 (http://127.0.0.1:8000)
+- `cctv_demo.py`: CCTV 관제처럼 2×2 화면, 미착용이 보이면 그 화면만 빨간 테두리 + 경고 (http://127.0.0.1:8001)
+  - 지금 화면: Pexels 높은 각도 영상 3개(3992248 어두운 공장, 32243444 공장, 34521509 철근 공사 현장) + Mixkit 1443
+  - 모델이 눈높이 사진으로 학습해서, 높은 각도·어두운 공장(3992248)에서는 사람을 놓치거나 틀림
+  - Pexels 4280921(창고 회의)은 털모자를 안전모로 착각해서 뺌
+- 둘 다 127.0.0.1(내 컴퓨터)에서만 열림
+
+### 'No' 라벨 없는 방식 (진행 중)
+- 아이디어: 감지 모델 1개로 `person`, `helmet`, `vest`만 찾고, 사람 박스 안에 helmet/vest 박스가 없으면 '안 씀' (규칙)
+- `make_presence.py`로 데이터 변환(사진 946장, person 1,915 / helmet 1,245 / vest 1,424), `presence_infer.py`가 규칙 판단
+- 규칙 자체는 정답 박스로 시험해서 42/42 맞음 → 점수는 모델이 박스를 얼마나 잘 찾느냐에 달림
+- Geti 프로젝트 `geti_presence`(YOLOX-S)로 학습 중이었음 → **INT8 받아서 `compare_eval.py --presence <model.xml>`로 채점해야 함**
+
 ## 남은 일
+0. **`geti_presence` 학습 결과 INT8 받기 → 같은 시험지로 V9·2단계·No 없는 방식 비교 → README 반영**
 1. 발표 연습 (대본 약 3분 30초로 줄여 둠)
 2. (발표 뒤) 2단계 개선: 박스 보정이 1459 한 영상에서만 확인됨 → 다른 장면(새 시험 영상)에서도 확인. 정답에 없는 사람 6명 줄이기(감지 기준 점수 조정). 어두운 실내 사진 추가
 3. (발표 뒤) 47장 추가한 1단계 모델(V10) 학습해서 V9와 비교
@@ -74,11 +90,15 @@
   - `geti_person`: 사람 감지 (YOLOX-S, 94%)
   - `geti_ppe_cls`: 착용 4가지 분류 (EfficientNet-B0, 84%)
   - `geti_helmet_cls`: 안전모만 분류 (EfficientNet-B0, 92.9%)
+  - `geti_presence`: person/helmet/vest 감지 (No 없는 방식, 11-24 오후 학습 시작)
+  - 다른 컴퓨터에서는 각 프로젝트 Models → Model variants → **INT8 다운로드**로 모델을 다시 받으면 됨
 - 추가 사진 출처: `data/v9_sources.csv`, `data/v10_sources.csv` (Roboflow 사진 ID)
 
 ### 원래 컴퓨터에만 있는 것 (저장소에 없음)
 - 바탕화면 `geti_work`: Geti에서 내보낸 데이터, 변환한 데이터(zip), 내려받은 모델(V9·사람 감지·분류·안전모 INT8), `test_videos`
 - 바탕화면 `v10_upload`: 추가한 47장
+- 바탕화면 `geti_work\pexels`: Pexels 영상 원본과 800px 사본 (다시 받을 곳: https://www.pexels.com/video/<번호>/ — 3992248, 32243444, 34521509)
+- 바탕화면 `geti_work\presence_import.zip`: No 없는 방식 데이터 (집에서는 `make_presence.py`로 다시 만들 수 있음, Geti에서 Dataset을 Datumaro로 내보낸 폴더 필요)
 - 데모 영상: `demo/demo_int8.mp4`, `demo/demo_danger_int8.mp4` (**V4 INT8**으로 만든 것) — 발표 때 영상은 틀지 않기로 함
 - 테스트 영상: Mixkit 1436, 1440, 1443, 1459 (+ 학습에 쓴 1442) — https://mixkit.co/free-stock-video/construction/ 에서 다시 받을 수 있음
 - 다른 컴퓨터에서는 모델을 Geti Model variants에서 다시 내려받으면 됨
@@ -93,6 +113,10 @@ python -m venv .venv
 .\.venv\Scripts\python.exe geti_infer.py --model <model.xml 경로> --source <영상 경로> --save demo\demo.mp4
 # 2단계 (사람 감지 + 착용 분류, 안전모 모델은 선택)
 .\.venv\Scripts\python.exe two_stage_infer.py --det <사람감지 model.xml> --cls <분류 model.xml> --source <사진 경로>
+# 웹 데모 (사진·웹캠) -> http://127.0.0.1:8000
+.\.venv\Scripts\python.exe web_demo.py --det <사람감지 model.xml> --cls <분류 model.xml>
+# CCTV 관제 화면 (최대 4개) -> http://127.0.0.1:8001
+.\.venv\Scripts\python.exe cctv_demo.py --det <...> --cls <...> --cam "CAM 1=<영상.mp4>" --cam "CAM 2=<영상 또는 사진 폴더>"
 # 같은 시험지로 비교 채점
 .\.venv\Scripts\python.exe compare_eval.py --test <test_videos 폴더> --v9 <V9 model.xml> --det <...> --cls <...>
 ```
