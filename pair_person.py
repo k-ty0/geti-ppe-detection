@@ -64,6 +64,7 @@ def pair_boxes(anns, names):
             "bbox": [x1, y1, x2 - x1, y2 - y1],  # 머리+몸을 감싸는 박스
             "head": names[heads[i]["label_id"]],
             "body": names[bodies[j]["label_id"]],
+            "head_bbox": h,  # 머리 박스 (안전모 따로 판단할 때 사용)
         })
     lone_heads = [names[heads[i]["label_id"]] for i in range(len(heads)) if i not in used_h]
     lone_bodies = [names[bodies[j]["label_id"]] for j in range(len(bodies)) if j not in used_b]

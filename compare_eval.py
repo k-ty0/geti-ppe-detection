@@ -47,10 +47,10 @@ def v9_people(model, image):
     return [(p["head"], p["body"], p["bbox"]) for p in persons]
 
 
-def two_stage_people(det, cls, image):
-    """2단계 모델: 사람 감지 + 분류 -> 사람 목록."""
+def two_stage_people(det, cls, image, helmet=None):
+    """2단계 모델: 사람 감지 + 분류 (+ 안전모 모델) -> 사람 목록."""
     out = []
-    for name, _, (x1, y1, x2, y2) in run_frame(image.copy(), det, cls):
+    for name, _, (x1, y1, x2, y2) in run_frame(image.copy(), det, cls, helmet=helmet):
         head, body = ("helmet" if name.startswith("helmet") else "no_helmet",
                       "vest" if name.endswith("_vest") and not name.endswith("no_vest") else "no_vest")
         out.append((head, body, [x1, y1, x2 - x1, y2 - y1]))
@@ -86,6 +86,7 @@ def main():
     ap.add_argument("--v9", required=True)
     ap.add_argument("--det", required=True)
     ap.add_argument("--cls", required=True)
+    ap.add_argument("--helmet", default="", help="(선택) 안전모만 판단하는 분류 model.xml")
     args = ap.parse_args()
 
     root = Path(args.test)
@@ -95,6 +96,9 @@ def main():
 
     keys = ["people", "missed", "helmet_ok", "vest_ok", "both_ok", "extra"]
     res = {"V9 (1단계)": dict.fromkeys(keys, 0), "2단계": dict.fromkeys(keys, 0)}
+    helmet = load_classifier(args.helmet) if args.helmet else None
+    if helmet:
+        res["2단계 + 안전모 모델"] = dict.fromkeys(keys, 0)
     unpaired = 0
     for item in data["items"]:
         anns = [a for a in item.get("annotations", []) if a.get("type") == "bbox"]
@@ -104,6 +108,8 @@ def main():
         image = cv2.imdecode(np.fromfile(str(img_path), np.uint8), cv2.IMREAD_COLOR)
         score(gt, v9_people(v9, image), res["V9 (1단계)"])
         score(gt, two_stage_people(det, cls, image), res["2단계"])
+        if helmet:
+            score(gt, two_stage_people(det, cls, image, helmet), res["2단계 + 안전모 모델"])
 
     print(f"시험지 {len(data['items'])}장 (짝이 안 맞아 채점에서 빠진 정답 박스 {unpaired}개)")
     for k, s in res.items():

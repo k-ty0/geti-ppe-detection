@@ -19,6 +19,7 @@ import numpy as np
 import openvino as ov
 
 from geti_infer import IMAGE_TYPES, load_model, predict  # 감지 모델 읽기·실행은 기존 코드 재사용
+from make_helmet_cls import head_crop  # 안전모 모델 학습 때와 같은 방법으로 머리 부분 자르기
 
 # 착용 상태별 박스 색 (BGR)
 COLORS = {
@@ -64,8 +65,12 @@ def classify(compiled, crop_bgr, labels, prep):
     return labels[k], float(scores[k])
 
 
-def run_frame(frame, det, cls, pad=0.05):
-    """프레임 1장: 사람 찾기 -> 사람마다 착용 판단 -> 그리기. 찾은 사람 목록을 돌려줘요."""
+def run_frame(frame, det, cls, pad=0.05, helmet=None):
+    """프레임 1장: 사람 찾기 -> 사람마다 착용 판단 -> 그리기. 찾은 사람 목록을 돌려줘요.
+
+    helmet 모델을 주면: 안전모는 사람 박스 위쪽(머리 부분)만 잘라서 따로 판단하고,
+    조끼는 기존 4가지 분류 결과에서 가져와요.
+    """
     d_compiled, d_labels, d_thr, d_prep = det
     boxes, _, back = predict(d_compiled, frame, d_prep)
     sx, sy, dx, dy = back
@@ -82,6 +87,12 @@ def run_frame(frame, det, cls, pad=0.05):
         if a2 - a1 < 8 or b2 - b1 < 8:
             continue
         name, prob = classify(cls[0], frame[b1:b2, a1:a2], cls[1], cls[2])
+        if helmet is not None:
+            crop = head_crop(frame, (X1, Y1, X2 - X1, Y2 - Y1))  # 학습 때와 같은 방법으로 머리 부분 자르기
+            if crop is not None:
+                head, hp = classify(helmet[0], crop, helmet[1], helmet[2])
+                vest = "no_vest" if name.endswith("no_vest") else "vest"
+                name, prob = f"{head}_{vest}", min(prob, hp)
         people.append((name, prob, (int(X1), int(Y1), int(X2), int(Y2))))
 
     for name, prob, (a1, b1, a2, b2) in people:
@@ -96,6 +107,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--det", required=True, help="사람 감지 model.xml")
     ap.add_argument("--cls", required=True, help="착용 분류 model.xml")
+    ap.add_argument("--helmet", default="", help="(선택) 안전모만 판단하는 분류 model.xml")
     ap.add_argument("--source", default="0", help="사진·영상 경로, 또는 웹캠 번호")
     ap.add_argument("--out", default="images/two_stage_result.jpg", help="결과 사진 저장 경로")
     ap.add_argument("--save", default="", help="영상·웹캠 결과를 mp4로 저장할 경로")
@@ -103,11 +115,12 @@ def main():
 
     det = load_model(args.det)
     cls = load_classifier(args.cls)
+    helmet = load_classifier(args.helmet) if args.helmet else None
 
     if Path(args.source).suffix.lower() in IMAGE_TYPES:
         image = cv2.imread(args.source)
         start = time.perf_counter()
-        people = run_frame(image, det, cls)
+        people = run_frame(image, det, cls, helmet=helmet)
         ms = (time.perf_counter() - start) * 1000
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(args.out, image)
@@ -123,7 +136,7 @@ def main():
         if not ok:
             break
         start = time.perf_counter()
-        run_frame(frame, det, cls)
+        run_frame(frame, det, cls, helmet=helmet)
         ms = (time.perf_counter() - start) * 1000
         fps = 0.9 * fps + 0.1 * (1000 / ms) if fps else 1000 / ms
         cv2.putText(frame, f"CPU {fps:.1f} FPS", (20, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 255, 255), 3)
